@@ -5,18 +5,36 @@
 ===================================== */
 
 import { apiGet, apiPost } from "../api.js";
+import { getCurrentUser } from "../auth.js";
 
-import {
-  requireAuth,
-  getCurrentUser,
-  getUserRole
-} from "../auth.js";
+/* =====================================
+   KONFIGURASI UNGGAH
+===================================== */
 
 const UPLOAD_ROLES = [
   "SUPER_ADMIN",
   "OPERATOR_ASET",
   "OPERATOR_OPD"
 ];
+
+const ALLOWED_EXTENSIONS = [
+  "PDF",
+  "DOC",
+  "DOCX",
+  "XLS",
+  "XLSX",
+  "PPT",
+  "PPTX",
+  "JPG",
+  "JPEG",
+  "PNG"
+];
+
+const MAX_FILE_SIZE = 20 * 1024 * 1024;
+
+/* =====================================
+   FUNGSI BANTU
+===================================== */
 
 /**
  * Mengamankan teks sebelum ditampilkan.
@@ -50,8 +68,22 @@ function normalizeRole(value) {
 function isActive(value) {
   return (
     value === true ||
+    value === 1 ||
     ["TRUE", "1", "AKTIF"].includes(
-      String(value).toUpperCase()
+      String(value).trim().toUpperCase()
+    )
+  );
+}
+
+/**
+ * Memeriksa status penghapusan dokumen.
+ */
+function isDeleted(value) {
+  return (
+    value === true ||
+    value === 1 ||
+    ["TRUE", "1"].includes(
+      String(value).trim().toUpperCase()
     )
   );
 }
@@ -120,6 +152,47 @@ function getArrayData(response, propertyName) {
 }
 
 /**
+ * Mengambil ekstensi file.
+ */
+function getFileExtension(fileName) {
+  const parts = String(fileName || "").split(".");
+
+  if (parts.length < 2) {
+    return "";
+  }
+
+  return parts.pop().trim().toUpperCase();
+}
+
+/**
+ * Memvalidasi file sebelum diunggah.
+ */
+function validateFile(file) {
+  if (!file) {
+    return "Silakan pilih file terlebih dahulu.";
+  }
+
+  const extension = getFileExtension(file.name);
+
+  if (!ALLOWED_EXTENSIONS.includes(extension)) {
+    return (
+      "Format file tidak diizinkan. " +
+      "Gunakan PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, JPG, JPEG, atau PNG."
+    );
+  }
+
+  if (file.size <= 0) {
+    return "File kosong tidak dapat diunggah.";
+  }
+
+  if (file.size > MAX_FILE_SIZE) {
+    return "Ukuran file melebihi batas maksimal 20 MB.";
+  }
+
+  return "";
+}
+
+/**
  * Membaca file menjadi Base64.
  */
 function readFileAsBase64(file) {
@@ -142,28 +215,37 @@ function readFileAsBase64(file) {
       reject(new Error("Gagal membaca file."));
     };
 
+    reader.onabort = () => {
+      reject(new Error("Pembacaan file dibatalkan."));
+    };
+
     reader.readAsDataURL(file);
   });
 }
 
+/* =====================================
+   RENDER DOKUMEN
+===================================== */
+
 /**
  * Membuat pilihan dokumen.
  */
-function renderDocumentOptions(documents, selectedID) {
+function renderDocumentOptions(documents) {
   return `
     <option value="">Pilih dokumen</option>
 
     ${documents.map((doc) => `
-      <option
-        value="${escapeHTML(doc.DocumentID)}"
-        ${String(doc.DocumentID) === String(selectedID || "") ? "selected" : ""}
-      >
+      <option value="${escapeHTML(doc.DocumentID)}">
         ${escapeHTML(doc.DocumentNumber || "-")}
         - ${escapeHTML(doc.DocumentTitle || "-")}
       </option>
     `).join("")}
   `;
 }
+
+/* =====================================
+   RENDER LAMPIRAN
+===================================== */
 
 /**
  * Membuat baris daftar lampiran.
@@ -192,15 +274,22 @@ function renderAttachmentRows(attachments, documentMap) {
           ${escapeHTML(document?.DocumentNumber || "-")}
           <br>
           <small>
-            ${escapeHTML(document?.DocumentTitle || "Dokumen tidak ditemukan")}
+            ${escapeHTML(
+              document?.DocumentTitle ||
+              "Dokumen tidak ditemukan"
+            )}
           </small>
         </td>
 
         <td>${escapeHTML(attachment.FileType || "-")}</td>
 
-        <td>${escapeHTML(formatFileSize(attachment.FileSize))}</td>
+        <td>
+          ${escapeHTML(formatFileSize(attachment.FileSize))}
+        </td>
 
-        <td>${escapeHTML(formatDate(attachment.UploadedAt))}</td>
+        <td>
+          ${escapeHTML(formatDate(attachment.UploadedAt))}
+        </td>
 
         <td>
           <span class="badge badge-success">Aktif</span>
@@ -210,8 +299,12 @@ function renderAttachmentRows(attachments, documentMap) {
   }).join("");
 }
 
+/* =====================================
+   HALAMAN ATTACHMENTS
+===================================== */
+
 /**
- * Halaman Manajemen Lampiran.
+ * Menampilkan halaman Manajemen Lampiran.
  */
 export function renderAttachments(container) {
   if (!container) {
@@ -220,8 +313,26 @@ export function renderAttachments(container) {
     );
   }
 
-  const currentUser = requireAuth();
-  const currentRole = normalizeRole(getUserRole());
+  const currentUser = getCurrentUser();
+
+  if (!currentUser) {
+    container.innerHTML = `
+      <section class="attachments-page">
+        <div class="notification notification-error">
+          Silakan login terlebih dahulu untuk mengakses halaman ini.
+        </div>
+      </section>
+    `;
+
+    return function cleanupAttachments() {};
+  }
+
+  const currentRole = normalizeRole(
+    currentUser.role ?? currentUser.Role
+  );
+
+  const currentOPD_ID =
+    currentUser.OPD_ID ?? currentUser.opdId ?? "";
 
   const canUpload = UPLOAD_ROLES.includes(currentRole);
 
@@ -230,6 +341,10 @@ export function renderAttachments(container) {
   let active = true;
 
   const documentMap = new Map();
+
+  /* =================================
+     TAMPILAN HALAMAN
+  ================================= */
 
   container.innerHTML = `
     <section class="attachments-page">
@@ -262,8 +377,10 @@ export function renderAttachments(container) {
 
       </div>
 
-      <div id="attachmentsNotification"
-           aria-live="polite"></div>
+      <div
+        id="attachmentsNotification"
+        aria-live="polite"
+      ></div>
 
       <div class="card">
 
@@ -300,7 +417,9 @@ export function renderAttachments(container) {
 
             <tbody id="attachmentsTableBody">
               <tr>
-                <td colspan="6">Memuat data lampiran...</td>
+                <td colspan="6">
+                  Memuat data lampiran...
+                </td>
               </tr>
             </tbody>
 
@@ -308,13 +427,14 @@ export function renderAttachments(container) {
 
         </div>
 
-        <p id="attachmentsTotal"
-           style="
-             margin-top:16px;
-             color:var(--text-muted);
-             font-size:13px;
-           ">
-        </p>
+        <p
+          id="attachmentsTotal"
+          style="
+            margin-top:16px;
+            color:var(--text-muted);
+            font-size:13px;
+          "
+        ></p>
 
       </div>
 
@@ -322,6 +442,10 @@ export function renderAttachments(container) {
 
     </section>
   `;
+
+  /* =================================
+     REFERENSI ELEMEN
+  ================================= */
 
   const tableBody = container.querySelector(
     "#attachmentsTableBody"
@@ -347,9 +471,10 @@ export function renderAttachments(container) {
     "#uploadAttachmentButton"
   );
 
-  /**
-   * Notifikasi halaman.
-   */
+  /* =================================
+     NOTIFIKASI
+  ================================= */
+
   function showNotification(message, type = "success") {
     notification.innerHTML = `
       <div class="notification notification-${type}">
@@ -358,29 +483,28 @@ export function renderAttachments(container) {
     `;
   }
 
-  /**
-   * Membatasi dokumen sesuai OPD pengguna.
-   */
+  /* =================================
+     FILTER DOKUMEN BERDASARKAN ROLE
+  ================================= */
+
   function getVisibleDocuments() {
     const activeDocuments = documents.filter((doc) => {
-      return !(
-        doc.IsDeleted === true ||
-        String(doc.IsDeleted).toUpperCase() === "TRUE"
-      );
+      return !isDeleted(doc.IsDeleted);
     });
 
     if (currentRole === "OPERATOR_OPD") {
       return activeDocuments.filter((doc) =>
-        String(doc.OPD_ID) === String(currentUser.OPD_ID)
+        String(doc.OPD_ID) === String(currentOPD_ID)
       );
     }
 
     return activeDocuments;
   }
 
-  /**
-   * Membatasi lampiran sesuai dokumen yang dapat dilihat.
-   */
+  /* =================================
+     FILTER LAMPIRAN
+  ================================= */
+
   function getVisibleAttachments() {
     const visibleDocumentIDs = new Set(
       getVisibleDocuments().map((doc) =>
@@ -398,10 +522,13 @@ export function renderAttachments(container) {
     });
   }
 
-  /**
-   * Menampilkan daftar lampiran.
-   */
+  /* =================================
+     TAMPILKAN TABEL
+  ================================= */
+
   function renderTable() {
+    if (!active) return;
+
     const keyword = searchInput.value
       .trim()
       .toLowerCase();
@@ -438,22 +565,27 @@ export function renderAttachments(container) {
       `Menampilkan ${filteredAttachments.length} lampiran aktif.`;
   }
 
-  /**
-   * Mengambil data lampiran dan dokumen.
-   */
+  /* =================================
+     MEMUAT DATA
+  ================================= */
+
   async function loadAttachments() {
     tableBody.innerHTML = `
       <tr>
-        <td colspan="6">Memuat data lampiran...</td>
+        <td colspan="6">
+          Memuat data lampiran...
+        </td>
       </tr>
     `;
 
     try {
-      const [attachmentResponse, documentResponse] =
-        await Promise.all([
-          apiGet("getAttachments"),
-          apiGet("getDocuments")
-        ]);
+      const [
+        attachmentResponse,
+        documentResponse
+      ] = await Promise.all([
+        apiGet("getAttachments"),
+        apiGet("getDocuments")
+      ]);
 
       if (!active) return;
 
@@ -496,10 +628,19 @@ export function renderAttachments(container) {
     }
   }
 
-  /**
-   * Menampilkan formulir unggah lampiran.
-   */
+  /* =================================
+     FORMULIR UNGGAH
+  ================================= */
+
   function openUploadForm() {
+    if (!canUpload) {
+      showNotification(
+        "Anda tidak memiliki hak akses untuk mengunggah lampiran.",
+        "error"
+      );
+      return;
+    }
+
     const availableDocuments = getVisibleDocuments();
 
     if (!availableDocuments.length) {
@@ -513,10 +654,12 @@ export function renderAttachments(container) {
     modalContainer.innerHTML = `
       <div class="modal-overlay">
 
-        <div class="modal"
-             role="dialog"
-             aria-modal="true"
-             aria-labelledby="attachmentModalTitle">
+        <div
+          class="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="attachmentModalTitle"
+        >
 
           <div class="card-header">
 
@@ -538,7 +681,10 @@ export function renderAttachments(container) {
 
             <div class="form-group">
 
-              <label class="form-label" for="attachmentDocument">
+              <label
+                class="form-label"
+                for="attachmentDocument"
+              >
                 Dokumen Tujuan *
               </label>
 
@@ -555,7 +701,10 @@ export function renderAttachments(container) {
 
             <div class="form-group">
 
-              <label class="form-label" for="attachmentFile">
+              <label
+                class="form-label"
+                for="attachmentFile"
+              >
                 Pilih File *
               </label>
 
@@ -564,25 +713,29 @@ export function renderAttachments(container) {
                 id="attachmentFile"
                 name="attachmentFile"
                 class="form-control"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png"
                 required
               />
 
               <small>
-                File akan disimpan di Google Drive privat.
+                Format PDF, DOC, DOCX, XLS, XLSX, PPT,
+                PPTX, JPG, JPEG, PNG. Maksimal 20 MB.
               </small>
 
             </div>
 
-            <div id="selectedFileInfo"
-                 style="margin-top:10px;"
-                 aria-live="polite">
-            </div>
+            <div
+              id="selectedFileInfo"
+              style="margin-top:10px;"
+              aria-live="polite"
+            ></div>
 
-            <div id="attachmentFormError"
-                 class="notification notification-error"
-                 role="alert"
-                 hidden>
-            </div>
+            <div
+              id="attachmentFormError"
+              class="notification notification-error"
+              role="alert"
+              hidden
+            ></div>
 
             <div style="
               display:flex;
@@ -636,28 +789,57 @@ export function renderAttachments(container) {
       "#saveAttachmentButton"
     );
 
+    const closeButton = modalContainer.querySelector(
+      "#closeAttachmentModal"
+    );
+
+    const cancelButton = modalContainer.querySelector(
+      "#cancelAttachmentForm"
+    );
+
+    let uploadInProgress = false;
+
     function closeModal() {
+      if (uploadInProgress) return;
+
       modalContainer.innerHTML = "";
     }
 
-    modalContainer.querySelector(
-      "#closeAttachmentModal"
-    ).addEventListener("click", closeModal);
+    closeButton.addEventListener("click", closeModal);
 
-    modalContainer.querySelector(
-      "#cancelAttachmentForm"
-    ).addEventListener("click", closeModal);
+    cancelButton.addEventListener("click", closeModal);
 
     fileInput.addEventListener("change", () => {
       const file = fileInput.files?.[0];
 
-      fileInfo.textContent = file
-        ? `${file.name} — ${formatFileSize(file.size)}`
-        : "";
+      errorBox.hidden = true;
+
+      if (!file) {
+        fileInfo.textContent = "";
+        return;
+      }
+
+      const validationError = validateFile(file);
+
+      if (validationError) {
+        fileInfo.textContent = "";
+        errorBox.textContent = validationError;
+        errorBox.hidden = false;
+        return;
+      }
+
+      fileInfo.textContent =
+        `${file.name} — ${formatFileSize(file.size)}`;
     });
+
+    /* =================================
+       PROSES UNGGAH
+    ================================= */
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+
+      if (uploadInProgress || !active) return;
 
       const selectedFile = fileInput.files?.[0];
 
@@ -669,6 +851,14 @@ export function renderAttachments(container) {
         errorBox.textContent =
           "Dokumen dan file wajib dipilih.";
 
+        errorBox.hidden = false;
+        return;
+      }
+
+      const validationError = validateFile(selectedFile);
+
+      if (validationError) {
+        errorBox.textContent = validationError;
         errorBox.hidden = false;
         return;
       }
@@ -686,7 +876,13 @@ export function renderAttachments(container) {
         return;
       }
 
+      uploadInProgress = true;
+
       saveButton.disabled = true;
+      closeButton.disabled = true;
+      cancelButton.disabled = true;
+      fileInput.disabled = true;
+
       saveButton.textContent = "Mengunggah...";
       errorBox.hidden = true;
 
@@ -699,10 +895,9 @@ export function renderAttachments(container) {
         const payload = {
           DocumentID: documentID,
           FileName: selectedFile.name,
-          FileType: selectedFile.name.includes(".")
-            ? selectedFile.name.split(".").pop().toUpperCase()
-            : "",
-          MimeType: selectedFile.type || "application/octet-stream",
+          FileType: getFileExtension(selectedFile.name),
+          MimeType:
+            selectedFile.type || "application/octet-stream",
           FileSize: selectedFile.size,
           FileDataBase64: fileDataBase64
         };
@@ -720,35 +915,44 @@ export function renderAttachments(container) {
         await loadAttachments();
 
       } catch (error) {
+        if (!active) return;
+
         errorBox.textContent =
           error.message || "File gagal diunggah.";
 
         errorBox.hidden = false;
 
       } finally {
+        uploadInProgress = false;
+
         if (active && saveButton.isConnected) {
           saveButton.disabled = false;
+          closeButton.disabled = false;
+          cancelButton.disabled = false;
+          fileInput.disabled = false;
+
           saveButton.textContent = "Unggah File";
         }
       }
     });
   }
 
-  /**
-   * Event pencarian.
-   */
+  /* =================================
+     EVENT HALAMAN
+  ================================= */
+
   function handleSearch() {
     renderTable();
   }
 
-  /**
-   * Event tombol unggah.
-   */
   function handleUploadClick() {
     openUploadForm();
   }
 
-  searchInput.addEventListener("input", handleSearch);
+  searchInput.addEventListener(
+    "input",
+    handleSearch
+  );
 
   if (uploadButton) {
     uploadButton.addEventListener(
@@ -757,11 +961,16 @@ export function renderAttachments(container) {
     );
   }
 
+  /* =================================
+     INISIALISASI
+  ================================= */
+
   loadAttachments();
 
-  /**
-   * Membersihkan event ketika halaman ditinggalkan.
-   */
+  /* =================================
+     CLEANUP
+  ================================= */
+
   return function cleanupAttachments() {
     active = false;
 
@@ -776,5 +985,7 @@ export function renderAttachments(container) {
         handleUploadClick
       );
     }
+
+    modalContainer.innerHTML = "";
   };
 }
