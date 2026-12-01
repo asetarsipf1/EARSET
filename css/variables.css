@@ -1,0 +1,34 @@
+
+:root {
+  /* Warna utama EARSET1 */
+  --primary-color: #17365D;
+  --primary-dark: #102743;
+  --primary-light: #2F75B5;
+
+  /* Warna pendukung */
+  --secondary-color: #5B9BD5;
+  --success-color: #198754;
+  --warning-color: #FFC107;
+  --danger-color: #DC3545;
+  --info-color: #0DCAF0;
+
+  /* Warna latar dan teks */
+  --background-color: #F3F6FA;
+  --surface-color: #FFFFFF;
+  --text-color: #263445;
+  --text-muted: #6C757D;
+  --border-color: #DEE3EA;
+
+  /* Ukuran dan bentuk */
+  --sidebar-width: 250px;
+  --topbar-height: 65px;
+  --border-radius: 8px;
+  --border-radius-lg: 12px;
+
+  /* Bayangan */
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.10);
+
+  /* Jenis huruf */
+  --font-family: Arial, Helvetica, sans-serif;
+}
