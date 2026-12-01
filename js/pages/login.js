@@ -19,13 +19,20 @@ export function renderLogin(container) {
     );
   }
 
-  // Membuat tampilan halaman login.
+  let active = true;
+  let isSubmitting = false;
+
+  /*
+   * Membuat tampilan halaman login.
+   */
   container.innerHTML = `
     <section class="login-page">
+
       <div class="login-card">
 
         <div class="login-header">
           <h1>EARSET1</h1>
+
           <p>
             Sistem Informasi Manajemen
             Berkas dan Dokumen Aset
@@ -33,12 +40,21 @@ export function renderLogin(container) {
         </div>
 
         <div class="login-content">
-          <h2>Selamat Datang</h2>
-          <p>Silakan masuk menggunakan akun Anda.</p>
 
-          <form id="loginForm" class="login-form">
+          <h2>Selamat Datang</h2>
+
+          <p>
+            Silakan masuk menggunakan akun Anda.
+          </p>
+
+          <form
+            id="loginForm"
+            class="login-form"
+            novalidate
+          >
 
             <div class="form-group">
+
               <label for="loginEmail">
                 Email
               </label>
@@ -50,11 +66,14 @@ export function renderLogin(container) {
                 class="form-input"
                 placeholder="Masukkan email"
                 autocomplete="username"
+                maxlength="254"
                 required
               />
+
             </div>
 
             <div class="form-group">
+
               <label for="loginPassword">
                 Kata Sandi
               </label>
@@ -68,6 +87,7 @@ export function renderLogin(container) {
                 autocomplete="current-password"
                 required
               />
+
             </div>
 
             <div
@@ -86,6 +106,7 @@ export function renderLogin(container) {
             </button>
 
           </form>
+
         </div>
 
         <div class="login-footer">
@@ -96,15 +117,58 @@ export function renderLogin(container) {
         </div>
 
       </div>
+
     </section>
   `;
 
-  // Mengambil elemen formulir.
-  const form = container.querySelector("#loginForm");
-  const emailInput = container.querySelector("#loginEmail");
-  const passwordInput = container.querySelector("#loginPassword");
-  const message = container.querySelector("#loginMessage");
-  const button = container.querySelector("#loginButton");
+  /*
+   * Mengambil elemen formulir.
+   */
+  const form = container.querySelector(
+    "#loginForm"
+  );
+
+  const emailInput = container.querySelector(
+    "#loginEmail"
+  );
+
+  const passwordInput = container.querySelector(
+    "#loginPassword"
+  );
+
+  const message = container.querySelector(
+    "#loginMessage"
+  );
+
+  const button = container.querySelector(
+    "#loginButton"
+  );
+
+  /**
+   * Menampilkan pesan kepada pengguna.
+   */
+  function showMessage(text, type = "error") {
+    if (!active) return;
+
+    message.textContent = text;
+
+    message.dataset.type = type;
+  }
+
+  /**
+   * Mengatur kondisi tombol login.
+   */
+  function setSubmitting(value) {
+    if (!active) return;
+
+    isSubmitting = value;
+
+    button.disabled = value;
+
+    button.textContent = value
+      ? "Memproses..."
+      : "Masuk";
+  }
 
   /**
    * Menangani proses login.
@@ -112,50 +176,114 @@ export function renderLogin(container) {
   async function handleLogin(event) {
     event.preventDefault();
 
+    if (!active || isSubmitting) {
+      return;
+    }
+
     const email = emailInput.value.trim();
     const password = passwordInput.value;
 
-    // Memeriksa kelengkapan isian.
+    /*
+     * Memeriksa kelengkapan isian.
+     */
     if (!email || !password) {
-      message.textContent =
-        "Email dan kata sandi wajib diisi.";
+      showMessage(
+        "Email dan kata sandi wajib diisi."
+      );
+
+      if (!email) {
+        emailInput.focus();
+      } else {
+        passwordInput.focus();
+      }
 
       return;
     }
 
-    // Menampilkan status proses.
-    button.disabled = true;
-    button.textContent = "Memproses...";
+    /*
+     * Memeriksa format email.
+     */
+    if (!emailInput.checkValidity()) {
+      showMessage(
+        "Format alamat email tidak valid."
+      );
+
+      emailInput.focus();
+      return;
+    }
+
+    /*
+     * Menampilkan status proses.
+     */
+    setSubmitting(true);
+
     message.textContent = "";
 
     try {
-      // Memanggil fungsi login dari auth.js.
+      /*
+       * Memanggil proses autentikasi dari auth.js.
+       */
       await login(email, password);
 
-      message.textContent =
-        "Login berhasil. Mengalihkan halaman...";
+      if (!active) return;
 
-      // Mengarahkan pengguna ke Dashboard.
+      showMessage(
+        "Login berhasil. Mengalihkan halaman...",
+        "success"
+      );
+
+      /*
+       * Mengarahkan pengguna ke Dashboard.
+       */
       navigateTo("dashboard");
 
     } catch (error) {
-      message.textContent =
-        error.message || "Login gagal. Silakan coba kembali.";
+      if (!active) return;
 
+      showMessage(
+        error?.message ||
+        "Login gagal. Silakan periksa email dan kata sandi Anda."
+      );
+
+      /*
+       * Mengosongkan kata sandi setelah gagal.
+       */
       passwordInput.value = "";
+
       passwordInput.focus();
 
     } finally {
-      button.disabled = false;
-      button.textContent = "Masuk";
+      if (active) {
+        setSubmitting(false);
+      }
     }
   }
 
-  // Mengaktifkan event formulir.
-  form.addEventListener("submit", handleLogin);
+  /*
+   * Mengaktifkan event formulir.
+   */
+  form.addEventListener(
+    "submit",
+    handleLogin
+  );
 
-  // Mengembalikan fungsi untuk membersihkan event.
+  /*
+   * Fokus awal pada kolom email.
+   */
+  emailInput.focus();
+
+  /**
+   * Membersihkan event ketika pengguna
+   * berpindah halaman.
+   */
   return function cleanupLogin() {
-    form.removeEventListener("submit", handleLogin);
+    if (!active) return;
+
+    active = false;
+
+    form.removeEventListener(
+      "submit",
+      handleLogin
+    );
   };
 }
