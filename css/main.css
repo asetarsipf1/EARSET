@@ -1,0 +1,18 @@
+
+/* Pengaturan dasar EARSET1 */
+@import url("./variables.css");
+
+/* Pengaturan umum */
+@import url("./base.css");
+
+/* Struktur halaman */
+@import url("./layout.css");
+
+/* Komponen aplikasi */
+@import url("./components.css");
+
+/* Tampilan dashboard */
+@import url("./dashboard.css");
+
+/* Tampilan responsif */
+@import url("./responsive.css");
