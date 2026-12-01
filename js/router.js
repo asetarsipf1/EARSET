@@ -8,6 +8,11 @@
  * Daftar halaman aplikasi.
  */
 export const routes = {
+  login: {
+    title: "Login",
+    path: "#/login"
+  },
+
   dashboard: {
     title: "Dashboard",
     path: "#/dashboard"
@@ -50,14 +55,16 @@ export const routes = {
 };
 
 /**
- * Mendapatkan halaman yang sedang aktif.
+ * Mendapatkan nama halaman yang sedang aktif.
  */
 export function getCurrentRoute() {
   const currentPath = window.location.hash || "#/dashboard";
 
-  return Object.entries(routes).find(
+  const matchedRoute = Object.entries(routes).find(
     ([, route]) => route.path === currentPath
-  )?.[0] || "dashboard";
+  );
+
+  return matchedRoute ? matchedRoute[0] : "dashboard";
 }
 
 /**
@@ -68,14 +75,19 @@ export function navigateTo(routeName) {
 
   if (!route) {
     console.warn("Halaman tidak ditemukan:", routeName);
-    return;
+    return false;
   }
 
-  window.location.hash = route.path;
+  if (window.location.hash !== route.path) {
+    window.location.hash = route.path;
+  }
+
+  return true;
 }
 
 /**
- * Menjalankan router.
+ * Menjalankan router dan mendengarkan
+ * perubahan halaman.
  */
 export function initRouter(onRouteChange) {
   function handleRouteChange() {
@@ -89,9 +101,14 @@ export function initRouter(onRouteChange) {
 
   window.addEventListener("hashchange", handleRouteChange);
 
+  // Menjalankan halaman pertama kali.
   handleRouteChange();
 
+  // Mengembalikan fungsi untuk membersihkan event.
   return function cleanupRouter() {
-    window.removeEventListener("hashchange", handleRouteChange);
+    window.removeEventListener(
+      "hashchange",
+      handleRouteChange
+    );
   };
 }
