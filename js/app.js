@@ -1,29 +1,153 @@
-
 /* =====================================
    EARSET1 - APPLICATION
    Titik awal menjalankan aplikasi
 ===================================== */
 
+import { initRouter, navigateTo } from "./router.js";
+
+import {
+  isLoggedIn,
+  logout
+} from "./auth.js";
+
+import { renderLogin } from "./pages/login.js";
+import { renderDashboard } from "./pages/dashboard.js";
+import { renderOPD } from "./pages/opd.js";
+import { renderUsers } from "./pages/users.js";
+import { renderDocuments } from "./pages/documents.js";
+import { renderAttachments } from "./pages/attachments.js";
+
 /**
- * Menjalankan aplikasi setelah
- * seluruh struktur HTML dimuat.
+ * Daftar modul halaman yang sudah tersedia.
  */
-document.addEventListener("DOMContentLoaded", () => {
-  initializeApp();
-});
+const pageRenderers = {
+  login: renderLogin,
+  dashboard: renderDashboard,
+  opd: renderOPD,
+  users: renderUsers,
+  documents: renderDocuments,
+  attachments: renderAttachments
+};
+
+let appContainer = null;
+let cleanupCurrentPage = null;
+
+/**
+ * Menampilkan halaman berdasarkan rute aktif.
+ */
+function renderRoute(routeName, route) {
+  if (!appContainer) return;
+
+  // Pengguna yang belum login hanya boleh membuka halaman login.
+  if (!isLoggedIn() && routeName !== "login") {
+    navigateTo("login");
+    return;
+  }
+
+  // Pengguna yang sudah login tidak perlu kembali ke halaman login.
+  if (isLoggedIn() && routeName === "login") {
+    navigateTo("dashboard");
+    return;
+  }
+
+  // Membersihkan event halaman sebelumnya.
+  if (typeof cleanupCurrentPage === "function") {
+    cleanupCurrentPage();
+    cleanupCurrentPage = null;
+  }
+
+  const renderer = pageRenderers[routeName];
+
+  // Halaman yang modulnya belum tersedia.
+  if (typeof renderer !== "function") {
+    appContainer.innerHTML = `
+      <section class="page-placeholder">
+        <h2>${route?.title || "Halaman belum tersedia"}</h2>
+        <p>
+          Modul halaman ini belum tersedia.
+          Halaman akan diaktifkan pada tahap pengembangan berikutnya.
+        </p>
+        <button type="button" class="btn btn-primary" data-route="dashboard">
+          Kembali ke Dashboard
+        </button>
+      </section>
+    `;
+    return;
+  }
+
+  try {
+    cleanupCurrentPage = renderer(appContainer);
+  } catch (error) {
+    console.error("Gagal menampilkan halaman:", error);
+
+    appContainer.innerHTML = `
+      <section class="page-error" role="alert">
+        <h2>Halaman tidak dapat ditampilkan</h2>
+        <p></p>
+        <button type="button" class="btn btn-primary" data-route="dashboard">
+          Kembali ke Dashboard
+        </button>
+      </section>
+    `;
+
+    const errorMessage = appContainer.querySelector("p");
+    if (errorMessage) {
+      errorMessage.textContent =
+        error?.message || "Terjadi kesalahan pada aplikasi.";
+    }
+  }
+}
+
+/**
+ * Menangani navigasi dan tindakan global aplikasi.
+ */
+function initializeEventListeners() {
+  appContainer.addEventListener("click", (event) => {
+    const routeLink = event.target.closest("[data-route]");
+
+    if (routeLink) {
+      event.preventDefault();
+      navigateTo(routeLink.dataset.route);
+      return;
+    }
+
+    const logoutButton = event.target.closest('[data-action="logout"]');
+
+    if (logoutButton) {
+      event.preventDefault();
+
+      if (typeof cleanupCurrentPage === "function") {
+        cleanupCurrentPage();
+        cleanupCurrentPage = null;
+      }
+
+      logout();
+      navigateTo("login");
+    }
+  });
+}
 
 /**
  * Inisialisasi utama aplikasi.
  */
 function initializeApp() {
-  console.log("EARSET1 berhasil dimuat.");
+  appContainer = document.getElementById("app");
+
+  if (!appContainer) {
+    console.error(
+      'Elemen aplikasi dengan id="app" tidak ditemukan. ' +
+      "Periksa index.html."
+    );
+    return;
+  }
 
   initializeEventListeners();
+
+  // Menjalankan router dan menampilkan halaman pertama.
+  initRouter(renderRoute);
+
+  console.log("EARSET1 berhasil diinisialisasi.");
 }
 
-/**
- * Menyiapkan event aplikasi.
- */
-function initializeEventListeners() {
-  console.log("Event aplikasi siap.");
-}
+// Menjalankan aplikasi setelah struktur HTML selesai dimuat.
+document.addEventListener("DOMContentLoaded", initializeApp);
