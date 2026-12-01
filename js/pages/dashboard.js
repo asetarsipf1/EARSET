@@ -5,7 +5,7 @@
 ===================================== */
 
 import { apiGet } from "../api.js";
-import { requireAuth } from "../auth.js";
+import { requireAuth, getCurrentUser } from "../auth.js";
 
 /**
  * Mengamankan teks sebelum ditampilkan
@@ -273,11 +273,18 @@ export function renderDashboard(container) {
   }
 
   // Memastikan pengguna sudah login.
-  const user = requireAuth();
+  if (!requireAuth()) {
+    throw new Error("Sesi pengguna tidak ditemukan. Silakan login kembali.");
+  }
+
+  // Mengambil profil pengguna dari layanan autentikasi.
+  const user = getCurrentUser() || {};
 
   const userName =
-    user.name ||
+    user.FullName ||
     user.fullName ||
+    user.name ||
+    user.Email ||
     user.email ||
     "Pengguna";
 
