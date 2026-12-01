@@ -1,0 +1,85 @@
+
+/* =====================================
+   EARSET1 - BASE STYLE
+   Pengaturan dasar seluruh halaman
+===================================== */
+
+/* Pengaturan seluruh elemen */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* Pengaturan dokumen */
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-family);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-color);
+  background-color: var(--background-color);
+}
+
+/* Pengaturan judul */
+h1, h2, h3, h4, h5, h6 {
+  color: var(--primary-color);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* Pengaturan paragraf */
+p {
+  margin-bottom: 12px;
+}
+
+/* Pengaturan tautan */
+a {
+  color: var(--primary-light);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* Pengaturan tombol */
+button {
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+/* Pengaturan formulir */
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* Pengaturan gambar */
+img {
+  max-width: 100%;
+  display: block;
+}
+
+/* Pengaturan daftar */
+ul, ol {
+  list-style-position: inside;
+}
+
+/* Pengaturan elemen tersembunyi */
+.hidden {
+  display: none !important;
+}
+
+/* Pengaturan pemisah */
+hr {
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  margin: 16px 0;
+}
