@@ -1,11 +1,13 @@
-
 /* =====================================
    EARSET1 - USERS PAGE
    Manajemen Pengguna Aplikasi
 ===================================== */
 
 import { apiGet, apiPost } from "../api.js";
-import { requireAuth, getUserRole } from "../auth.js";
+import {
+  getCurrentUser,
+  isLoggedIn
+} from "../auth.js";
 
 const MANAGER_ROLES = [
   "SUPER_ADMIN",
@@ -20,7 +22,7 @@ const USER_ROLES = [
 ];
 
 /**
- * Mengamankan teks sebelum ditampilkan.
+ * Mengamankan teks sebelum ditampilkan sebagai HTML.
  */
 function escapeHTML(value) {
   return String(value ?? "").replace(
@@ -36,22 +38,41 @@ function escapeHTML(value) {
 }
 
 /**
- * Menyesuaikan format role.
+ * Menormalkan penulisan role.
  */
 function normalizeRole(value) {
-  return String(value || "")
+  return String(value ?? "")
     .trim()
     .toUpperCase()
     .replace(/[\s-]+/g, "_");
 }
 
 /**
- * Memeriksa hak akses.
+ * Mengambil role pengguna yang sedang login.
+ */
+function getCurrentRole() {
+  const user = getCurrentUser();
+
+  return normalizeRole(
+    user?.role ?? user?.Role
+  );
+}
+
+/**
+ * Memeriksa hak akses pengelolaan pengguna.
  */
 function canManageUsers() {
-  return MANAGER_ROLES.includes(
-    normalizeRole(getUserRole())
+  return (
+    isLoggedIn() &&
+    MANAGER_ROLES.includes(getCurrentRole())
   );
+}
+
+/**
+ * Memeriksa apakah pengguna adalah Super Admin.
+ */
+function isSuperAdmin() {
+  return getCurrentRole() === "SUPER_ADMIN";
 }
 
 /**
@@ -65,7 +86,9 @@ function formatRole(role) {
     GUEST: "Guest"
   };
 
-  return labels[normalizeRole(role)] || role || "-";
+  const normalized = normalizeRole(role);
+
+  return labels[normalized] || "-";
 }
 
 /**
@@ -74,8 +97,8 @@ function formatRole(role) {
 function isUserActive(status) {
   return (
     status === true ||
-    ["ACTIVE", "AKTIF", "TRUE"].includes(
-      String(status).toUpperCase()
+    ["ACTIVE", "AKTIF", "TRUE", "1"].includes(
+      String(status ?? "").trim().toUpperCase()
     )
   );
 }
@@ -90,13 +113,13 @@ function renderStatus(status) {
 }
 
 /**
- * Menampilkan baris tabel pengguna.
+ * Membuat baris tabel pengguna.
  */
-function renderUserRows(users, opdMap) {
-  if (!users.length) {
+function renderUserRows(users, opdMap, currentRole) {
+  if (!Array.isArray(users) || users.length === 0) {
     return `
       <tr>
-        <td colspan="6" style="text-align:center;">
+        <td colspan="7" style="text-align:center;">
           Belum ada data pengguna.
         </td>
       </tr>
@@ -105,20 +128,32 @@ function renderUserRows(users, opdMap) {
 
   return users.map((user) => {
     const id = escapeHTML(user.UserID);
+    const role = normalizeRole(user.Role);
+    const active = isUserActive(user.AccountStatus);
 
     const opdName = user.OPD_ID
-      ? opdMap.get(String(user.OPD_ID)) || "-"
+      ? opdMap.get(String(user.OPD_ID)) || "OPD tidak ditemukan"
       : "-";
+
+    /*
+     * Operator Aset tidak boleh mengelola
+     * akun Super Admin.
+     */
+    const restricted =
+      currentRole === "OPERATOR_ASET" &&
+      role === "SUPER_ADMIN";
 
     return `
       <tr>
-        <td>${escapeHTML(user.Username)}</td>
+        <td>${escapeHTML(user.Username || "-")}</td>
 
-        <td>${escapeHTML(user.FullName)}</td>
+        <td>${escapeHTML(user.FullName || "-")}</td>
 
-        <td>${escapeHTML(user.Email)}</td>
+        <td>${escapeHTML(user.Email || "-")}</td>
 
-        <td>${escapeHTML(formatRole(user.Role))}</td>
+        <td>${escapeHTML(formatRole(role))}</td>
+
+        <td>${escapeHTML(opdName)}</td>
 
         <td>${renderStatus(user.AccountStatus)}</td>
 
@@ -133,25 +168,19 @@ function renderUserRows(users, opdMap) {
               class="btn btn-secondary"
               data-action="edit"
               data-id="${id}"
+              ${restricted ? "disabled" : ""}
             >
               Edit
             </button>
 
             <button
               type="button"
-              class="btn ${
-                isUserActive(user.AccountStatus)
-                  ? "btn-danger"
-                  : "btn-success"
-              }"
+              class="btn ${active ? "btn-danger" : "btn-success"}"
               data-action="toggle"
               data-id="${id}"
+              ${restricted ? "disabled" : ""}
             >
-              ${
-                isUserActive(user.AccountStatus)
-                  ? "Nonaktifkan"
-                  : "Aktifkan"
-              }
+              ${active ? "Nonaktifkan" : "Aktifkan"}
             </button>
           </div>
         </td>
@@ -170,7 +199,23 @@ export function renderUsers(container) {
     );
   }
 
-  requireAuth();
+  /*
+   * Pemeriksaan ini mengatur tampilan frontend.
+   * Backend tetap wajib memvalidasi sesi dan role.
+   */
+  if (!isLoggedIn()) {
+    container.innerHTML = `
+      <div class="card">
+        <h2>Login Diperlukan</h2>
+        <p>
+          Silakan masuk ke aplikasi sebelum
+          membuka halaman Manajemen Pengguna.
+        </p>
+      </div>
+    `;
+
+    return function cleanupUsers() {};
+  }
 
   if (!canManageUsers()) {
     container.innerHTML = `
@@ -189,7 +234,9 @@ export function renderUsers(container) {
   let users = [];
   let opdList = [];
   let active = true;
+  let isLoading = false;
 
+  const currentRole = getCurrentRole();
   const opdMap = new Map();
 
   container.innerHTML = `
@@ -203,10 +250,11 @@ export function renderUsers(container) {
         flex-wrap:wrap;
         margin-bottom:20px;
       ">
-
         <div>
           <h2>Manajemen Pengguna</h2>
-          <p>Pengelolaan akun pengguna EARSET1.</p>
+          <p>
+            Pengelolaan akun pengguna EARSET1.
+          </p>
         </div>
 
         <button
@@ -216,16 +264,16 @@ export function renderUsers(container) {
         >
           + Tambah Pengguna
         </button>
-
       </div>
 
-      <div id="usersNotification"
-           aria-live="polite"></div>
+      <div
+        id="usersNotification"
+        aria-live="polite"
+      ></div>
 
       <div class="card">
 
         <div class="card-header">
-
           <h3 class="card-title">
             Daftar Pengguna
           </h3>
@@ -234,14 +282,12 @@ export function renderUsers(container) {
             type="search"
             id="usersSearch"
             class="search-input"
-            placeholder="Cari nama, username, atau email..."
+            placeholder="Cari nama, username, email, atau OPD..."
             aria-label="Cari pengguna"
           />
-
         </div>
 
         <div class="table-container">
-
           <table class="data-table">
 
             <thead>
@@ -250,6 +296,7 @@ export function renderUsers(container) {
                 <th>Nama Lengkap</th>
                 <th>Email</th>
                 <th>Role</th>
+                <th>OPD</th>
                 <th>Status</th>
                 <th>Aksi</th>
               </tr>
@@ -257,21 +304,23 @@ export function renderUsers(container) {
 
             <tbody id="usersTableBody">
               <tr>
-                <td colspan="6">Memuat data...</td>
+                <td colspan="7">
+                  Memuat data pengguna...
+                </td>
               </tr>
             </tbody>
 
           </table>
-
         </div>
 
-        <p id="usersTotal"
-           style="
-             margin-top:16px;
-             color:var(--text-muted);
-             font-size:13px;
-           ">
-        </p>
+        <p
+          id="usersTotal"
+          style="
+            margin-top:16px;
+            color:var(--text-muted);
+            font-size:13px;
+          "
+        ></p>
 
       </div>
 
@@ -308,8 +357,10 @@ export function renderUsers(container) {
    * Menampilkan notifikasi.
    */
   function showNotification(message, type = "success") {
+    if (!active) return;
+
     notification.innerHTML = `
-      <div class="notification notification-${type}">
+      <div class="notification notification-${escapeHTML(type)}">
         ${escapeHTML(message)}
       </div>
     `;
@@ -319,17 +370,25 @@ export function renderUsers(container) {
    * Menampilkan daftar pengguna.
    */
   function renderTable() {
+    if (!active) return;
+
     const keyword = searchInput.value
       .trim()
       .toLowerCase();
 
     const filtered = users.filter((user) => {
+      const opdName = user.OPD_ID
+        ? opdMap.get(String(user.OPD_ID)) || ""
+        : "";
+
       return [
         user.Username,
         user.FullName,
-        user.Email
+        user.Email,
+        formatRole(user.Role),
+        opdName
       ].some((value) =>
-        String(value || "")
+        String(value ?? "")
           .toLowerCase()
           .includes(keyword)
       );
@@ -337,7 +396,8 @@ export function renderUsers(container) {
 
     tableBody.innerHTML = renderUserRows(
       filtered,
-      opdMap
+      opdMap,
+      currentRole
     );
 
     totalElement.textContent =
@@ -345,12 +405,18 @@ export function renderUsers(container) {
   }
 
   /**
-   * Mengambil data pengguna dan OPD.
+   * Mengambil data pengguna dan OPD dari backend.
    */
   async function loadUsers() {
+    if (!active || isLoading) return;
+
+    isLoading = true;
+
     tableBody.innerHTML = `
       <tr>
-        <td colspan="6">Memuat data pengguna...</td>
+        <td colspan="7" style="text-align:center;">
+          Memuat data pengguna...
+        </td>
       </tr>
     `;
 
@@ -363,28 +429,34 @@ export function renderUsers(container) {
 
       if (!active) return;
 
-      const userData = userResponse.data || {};
-      const opdData = opdResponse.data || {};
+      const userData = userResponse?.data;
+      const opdData = opdResponse?.data;
 
       users = Array.isArray(userData)
         ? userData
-        : Array.isArray(userData.users)
+        : Array.isArray(userData?.users)
           ? userData.users
-          : [];
+          : Array.isArray(userResponse?.users)
+            ? userResponse.users
+            : [];
 
       opdList = Array.isArray(opdData)
         ? opdData
-        : Array.isArray(opdData.opds)
+        : Array.isArray(opdData?.opds)
           ? opdData.opds
-          : [];
+          : Array.isArray(opdResponse?.opds)
+            ? opdResponse.opds
+            : [];
 
       opdMap.clear();
 
       opdList.forEach((opd) => {
-        opdMap.set(
-          String(opd.OPD_ID),
-          opd.OPD_NAME
-        );
+        if (opd.OPD_ID) {
+          opdMap.set(
+            String(opd.OPD_ID),
+            String(opd.OPD_NAME || "-")
+          );
+        }
       });
 
       renderTable();
@@ -394,24 +466,38 @@ export function renderUsers(container) {
 
       tableBody.innerHTML = `
         <tr>
-          <td colspan="6">
+          <td colspan="7" style="text-align:center;">
             Gagal mengambil data pengguna.
           </td>
         </tr>
       `;
 
+      totalElement.textContent = "";
+
       showNotification(
-        error.message || "Gagal memuat data.",
+        error?.message || "Gagal memuat data pengguna.",
         "error"
       );
+
+    } finally {
+      isLoading = false;
     }
   }
 
   /**
    * Membuat pilihan role.
+   *
+   * Operator Aset tidak diberi pilihan
+   * untuk membuat akun Super Admin.
    */
   function renderRoleOptions(selectedRole) {
-    return USER_ROLES.map((role) => `
+    const availableRoles = isSuperAdmin()
+      ? USER_ROLES
+      : USER_ROLES.filter(
+          (role) => role !== "SUPER_ADMIN"
+        );
+
+    return availableRoles.map((role) => `
       <option
         value="${role}"
         ${normalizeRole(selectedRole) === role ? "selected" : ""}
@@ -422,17 +508,24 @@ export function renderUsers(container) {
   }
 
   /**
+   * Memeriksa status aktif OPD.
+   */
+  function isOPDActive(status) {
+    return (
+      status === true ||
+      ["TRUE", "AKTIF", "1"].includes(
+        String(status ?? "").trim().toUpperCase()
+      )
+    );
+  }
+
+  /**
    * Membuat pilihan OPD aktif.
    */
   function renderOPDOptions(selectedID) {
-    const activeOPDs = opdList.filter((opd) => {
-      return (
-        opd.IS_ACTIVE === true ||
-        ["TRUE", "AKTIF"].includes(
-          String(opd.IS_ACTIVE).toUpperCase()
-        )
-      );
-    });
+    const activeOPDs = opdList.filter((opd) =>
+      isOPDActive(opd.IS_ACTIVE)
+    );
 
     return `
       <option value="">Pilih OPD</option>
@@ -440,24 +533,32 @@ export function renderUsers(container) {
       ${activeOPDs.map((opd) => `
         <option
           value="${escapeHTML(opd.OPD_ID)}"
-          ${String(selectedID || "") === String(opd.OPD_ID) ? "selected" : ""}
+          ${String(selectedID ?? "") === String(opd.OPD_ID) ? "selected" : ""}
         >
-          ${escapeHTML(opd.OPD_NAME)}
+          ${escapeHTML(opd.OPD_NAME || "-")}
         </option>
       `).join("")}
     `;
   }
 
   /**
-   * Membuka formulir pengguna.
+   * Membuka formulir tambah atau edit pengguna.
    */
   function openUserForm(user = null) {
-    const isEdit = Boolean(user);
+    if (!active) return;
 
-    // Operator Aset tidak boleh mengelola Super Admin.
+    const isEdit = Boolean(user);
+    const selectedRole = normalizeRole(
+      user?.Role || "OPERATOR_OPD"
+    );
+
+    /*
+     * Operator Aset tidak boleh mengelola
+     * akun Super Admin.
+     */
     if (
-      normalizeRole(getUserRole()) === "OPERATOR_ASET" &&
-      normalizeRole(user?.Role) === "SUPER_ADMIN"
+      currentRole === "OPERATOR_ASET" &&
+      selectedRole === "SUPER_ADMIN"
     ) {
       showNotification(
         "Operator Aset tidak dapat mengelola akun Super Admin.",
@@ -466,20 +567,17 @@ export function renderUsers(container) {
       return;
     }
 
-    const selectedRole = normalizeRole(
-      user?.Role || "OPERATOR_OPD"
-    );
-
     modalContainer.innerHTML = `
       <div class="modal-overlay">
 
-        <div class="modal"
-             role="dialog"
-             aria-modal="true"
-             aria-labelledby="userModalTitle">
+        <div
+          class="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="userModalTitle"
+        >
 
           <div class="card-header">
-
             <h3 id="userModalTitle">
               ${isEdit ? "Edit Pengguna" : "Tambah Pengguna"}
             </h3>
@@ -491,7 +589,6 @@ export function renderUsers(container) {
             >
               Tutup
             </button>
-
           </div>
 
           <form id="userForm">
@@ -504,8 +601,11 @@ export function renderUsers(container) {
               <input
                 id="userUsername"
                 name="Username"
+                type="text"
                 class="form-control"
+                minlength="3"
                 maxlength="50"
+                autocomplete="off"
                 required
                 value="${escapeHTML(user?.Username || "")}"
                 ${isEdit ? "readonly" : ""}
@@ -520,7 +620,9 @@ export function renderUsers(container) {
               <input
                 id="userFullName"
                 name="FullName"
+                type="text"
                 class="form-control"
+                minlength="3"
                 maxlength="150"
                 required
                 value="${escapeHTML(user?.FullName || "")}"
@@ -537,6 +639,7 @@ export function renderUsers(container) {
                 name="Email"
                 type="email"
                 class="form-control"
+                maxlength="254"
                 required
                 value="${escapeHTML(user?.Email || "")}"
               />
@@ -557,11 +660,12 @@ export function renderUsers(container) {
               </select>
             </div>
 
-            <div class="form-group"
-                 id="userOPDGroup">
-
+            <div
+              class="form-group"
+              id="userOPDGroup"
+            >
               <label class="form-label" for="userOPD">
-                OPD Penugasan
+                OPD Penugasan *
               </label>
 
               <select
@@ -571,14 +675,14 @@ export function renderUsers(container) {
               >
                 ${renderOPDOptions(user?.OPD_ID)}
               </select>
-
             </div>
 
-            <div id="userFormError"
-                 class="notification notification-error"
-                 role="alert"
-                 hidden>
-            </div>
+            <div
+              id="userFormError"
+              class="notification notification-error"
+              role="alert"
+              hidden
+            ></div>
 
             <div style="
               display:flex;
@@ -586,7 +690,6 @@ export function renderUsers(container) {
               gap:10px;
               margin-top:20px;
             ">
-
               <button
                 type="button"
                 id="cancelUserForm"
@@ -602,31 +705,76 @@ export function renderUsers(container) {
               >
                 ${isEdit ? "Simpan Perubahan" : "Simpan Pengguna"}
               </button>
-
             </div>
 
           </form>
 
         </div>
-
       </div>
     `;
 
-    const form = modalContainer.querySelector("#userForm");
-    const roleInput = modalContainer.querySelector("#userRole");
-    const opdInput = modalContainer.querySelector("#userOPD");
-    const opdGroup = modalContainer.querySelector("#userOPDGroup");
-    const errorBox = modalContainer.querySelector("#userFormError");
-    const saveButton = modalContainer.querySelector("#saveUserButton");
+    const form = modalContainer.querySelector(
+      "#userForm"
+    );
 
+    const roleInput = modalContainer.querySelector(
+      "#userRole"
+    );
+
+    const opdInput = modalContainer.querySelector(
+      "#userOPD"
+    );
+
+    const opdGroup = modalContainer.querySelector(
+      "#userOPDGroup"
+    );
+
+    const errorBox = modalContainer.querySelector(
+      "#userFormError"
+    );
+
+    const saveButton = modalContainer.querySelector(
+      "#saveUserButton"
+    );
+
+    const usernameInput = modalContainer.querySelector(
+      "#userUsername"
+    );
+
+    /**
+     * Mengatur tampilan dan kewajiban OPD.
+     */
     function updateOPDVisibility() {
       const needsOPD =
         normalizeRole(roleInput.value) === "OPERATOR_OPD";
 
       opdGroup.hidden = !needsOPD;
       opdInput.required = needsOPD;
+
+      if (!needsOPD) {
+        opdInput.value = "";
+      }
     }
 
+    /**
+     * Menampilkan kesalahan formulir.
+     */
+    function showFormError(message) {
+      errorBox.textContent = message;
+      errorBox.hidden = false;
+    }
+
+    /**
+     * Membersihkan kesalahan formulir.
+     */
+    function clearFormError() {
+      errorBox.textContent = "";
+      errorBox.hidden = true;
+    }
+
+    /**
+     * Menutup formulir.
+     */
     function closeModal() {
       modalContainer.innerHTML = "";
     }
@@ -648,6 +796,15 @@ export function renderUsers(container) {
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+
+      if (!active || saveButton.disabled) return;
+
+      clearFormError();
+
+      if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+      }
 
       const formData = new FormData(form);
 
@@ -673,50 +830,109 @@ export function renderUsers(container) {
         ).trim() || null
       };
 
+      /*
+       * Validasi username.
+       */
       if (
-        !payload.Username ||
-        !payload.FullName ||
-        !payload.Email
+        payload.Username.length < 3 ||
+        payload.Username.length > 50
       ) {
-        errorBox.textContent =
-          "Username, nama lengkap, dan email wajib diisi.";
+        showFormError(
+          "Username wajib terdiri dari 3–50 karakter."
+        );
 
-        errorBox.hidden = false;
+        usernameInput.focus();
         return;
       }
 
+      /*
+       * Validasi nama lengkap.
+       */
+      if (
+        payload.FullName.length < 3 ||
+        payload.FullName.length > 150
+      ) {
+        showFormError(
+          "Nama lengkap wajib terdiri dari 3–150 karakter."
+        );
+
+        modalContainer.querySelector(
+          "#userFullName"
+        ).focus();
+
+        return;
+      }
+
+      /*
+       * Validasi role.
+       */
+      if (!USER_ROLES.includes(payload.Role)) {
+        showFormError(
+          "Role pengguna tidak valid."
+        );
+        return;
+      }
+
+      /*
+       * Operator Aset tidak boleh membuat
+       * atau mengubah akun menjadi Super Admin.
+       */
+      if (
+        currentRole === "OPERATOR_ASET" &&
+        payload.Role === "SUPER_ADMIN"
+      ) {
+        showFormError(
+          "Operator Aset tidak dapat membuat atau mengubah akun menjadi Super Admin."
+        );
+        return;
+      }
+
+      /*
+       * Operator OPD wajib memiliki penugasan OPD.
+       */
       if (
         payload.Role === "OPERATOR_OPD" &&
         !payload.OPD_ID
       ) {
-        errorBox.textContent =
-          "Operator OPD wajib memiliki penugasan OPD.";
+        showFormError(
+          "Operator OPD wajib memiliki penugasan OPD."
+        );
 
-        errorBox.hidden = false;
+        opdInput.focus();
         return;
       }
 
-      if (
-        payload.Role !== "OPERATOR_OPD"
-      ) {
+      /*
+       * Pastikan OPD yang dipilih benar-benar aktif
+       * dan tersedia dalam daftar OPD yang dimuat.
+       */
+      if (payload.Role === "OPERATOR_OPD") {
+        const selectedOPD = opdList.find(
+          (opd) =>
+            String(opd.OPD_ID) === String(payload.OPD_ID)
+        );
+
+        if (
+          !selectedOPD ||
+          !isOPDActive(selectedOPD.IS_ACTIVE)
+        ) {
+          showFormError(
+            "Pilih OPD yang masih aktif."
+          );
+
+          opdInput.focus();
+          return;
+        }
+      } else {
+        /*
+         * Role selain Operator OPD tidak memiliki
+         * penugasan OPD.
+         */
         payload.OPD_ID = null;
-      }
-
-      // Mencegah Operator Aset mengelola Super Admin.
-      if (
-        normalizeRole(getUserRole()) === "OPERATOR_ASET" &&
-        payload.Role === "SUPER_ADMIN"
-      ) {
-        errorBox.textContent =
-          "Operator Aset tidak dapat membuat atau mengubah akun menjadi Super Admin.";
-
-        errorBox.hidden = false;
-        return;
       }
 
       saveButton.disabled = true;
       saveButton.textContent = "Menyimpan...";
-      errorBox.hidden = true;
 
       try {
         if (isEdit) {
@@ -741,24 +957,28 @@ export function renderUsers(container) {
         await loadUsers();
 
       } catch (error) {
-        errorBox.textContent =
-          error.message || "Data pengguna gagal disimpan.";
+        if (!active) return;
 
-        errorBox.hidden = false;
+        showFormError(
+          error?.message || "Data pengguna gagal disimpan."
+        );
 
       } finally {
         if (active && saveButton.isConnected) {
           saveButton.disabled = false;
+
           saveButton.textContent = isEdit
             ? "Simpan Perubahan"
             : "Simpan Pengguna";
         }
       }
     });
+
+    usernameInput.focus();
   }
 
   /**
-   * Menangani tombol edit dan status akun.
+   * Menangani tombol edit dan perubahan status akun.
    */
   async function handleTableClick(event) {
     const button = event.target.closest(
@@ -769,15 +989,26 @@ export function renderUsers(container) {
       return;
     }
 
+    if (button.disabled) return;
+
     const user = users.find(
       (item) =>
         String(item.UserID) === String(button.dataset.id)
     );
 
-    if (!user) return;
+    if (!user) {
+      showNotification(
+        "Data pengguna tidak ditemukan. Silakan muat ulang daftar.",
+        "error"
+      );
+      return;
+    }
 
+    /*
+     * Perlindungan tambahan pada sisi tampilan.
+     */
     if (
-      normalizeRole(getUserRole()) === "OPERATOR_ASET" &&
+      currentRole === "OPERATOR_ASET" &&
       normalizeRole(user.Role) === "SUPER_ADMIN"
     ) {
       showNotification(
@@ -792,71 +1023,117 @@ export function renderUsers(container) {
       return;
     }
 
-    if (button.dataset.action === "toggle") {
-      const nextStatus = !isUserActive(
-        user.AccountStatus
+    if (button.dataset.action !== "toggle") {
+      return;
+    }
+
+    const nextStatus = !isUserActive(
+      user.AccountStatus
+    );
+
+    const confirmation = window.confirm(
+      `${nextStatus ? "Aktifkan" : "Nonaktifkan"} akun ${user.Username}?`
+    );
+
+    if (!confirmation) return;
+
+    button.disabled = true;
+    button.textContent = "Memproses...";
+
+    try {
+      await apiPost("updateUserStatus", {
+        UserID: user.UserID,
+        AccountStatus: nextStatus
+          ? "ACTIVE"
+          : "INACTIVE"
+      });
+
+      if (!active) return;
+
+      showNotification(
+        nextStatus
+          ? "Akun berhasil diaktifkan."
+          : "Akun berhasil dinonaktifkan."
       );
 
-      if (
-        !window.confirm(
-          `${nextStatus ? "Aktifkan" : "Nonaktifkan"} akun ${user.Username}?`
-        )
-      ) {
-        return;
-      }
+      await loadUsers();
 
-      button.disabled = true;
+    } catch (error) {
+      if (!active) return;
 
-      try {
-        await apiPost("updateUserStatus", {
-          UserID: user.UserID,
-          AccountStatus: nextStatus ? "ACTIVE" : "INACTIVE"
-        });
+      showNotification(
+        error?.message || "Status akun gagal diperbarui.",
+        "error"
+      );
 
-        if (!active) return;
-
-        showNotification(
-          nextStatus
-            ? "Akun berhasil diaktifkan."
-            : "Akun berhasil dinonaktifkan."
-        );
-
-        await loadUsers();
-
-      } catch (error) {
-        showNotification(
-          error.message || "Status akun gagal diperbarui.",
-          "error"
-        );
-
-        button.disabled = false;
-      }
+      button.disabled = false;
+      button.textContent = nextStatus
+        ? "Nonaktifkan"
+        : "Aktifkan";
     }
   }
 
+  /**
+   * Menangani pencarian pengguna.
+   */
   function handleSearch() {
     renderTable();
   }
 
+  /**
+   * Menangani tombol tambah pengguna.
+   */
   function handleAddClick() {
     openUserForm();
   }
 
-  searchInput.addEventListener("input", handleSearch);
+  /*
+   * Memasang event halaman.
+   */
+  searchInput.addEventListener(
+    "input",
+    handleSearch
+  );
 
-  tableBody.addEventListener("click", handleTableClick);
+  tableBody.addEventListener(
+    "click",
+    handleTableClick
+  );
 
-  addButton.addEventListener("click", handleAddClick);
+  addButton.addEventListener(
+    "click",
+    handleAddClick
+  );
 
+  /*
+   * Memuat data awal.
+   */
   loadUsers();
 
+  /**
+   * Membersihkan event ketika pengguna
+   * berpindah halaman.
+   */
   return function cleanupUsers() {
+    if (!active) return;
+
     active = false;
 
-    searchInput.removeEventListener("input", handleSearch);
+    searchInput.removeEventListener(
+      "input",
+      handleSearch
+    );
 
-    tableBody.removeEventListener("click", handleTableClick);
+    tableBody.removeEventListener(
+      "click",
+      handleTableClick
+    );
 
-    addButton.removeEventListener("click", handleAddClick);
+    addButton.removeEventListener(
+      "click",
+      handleAddClick
+    );
+
+    modalContainer.innerHTML = "";
   };
 }
