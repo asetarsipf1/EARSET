@@ -1,11 +1,13 @@
-
 /* =====================================
    EARSET1 - OPD PAGE
    Manajemen Organisasi Perangkat Daerah
 ===================================== */
 
 import { apiGet, apiPost } from "../api.js";
-import { requireAuth, getUserRole } from "../auth.js";
+import {
+  getCurrentUser,
+  isLoggedIn
+} from "../auth.js";
 
 const ALLOWED_ROLES = [
   "SUPER_ADMIN",
@@ -13,7 +15,7 @@ const ALLOWED_ROLES = [
 ];
 
 /**
- * Mengamankan teks sebelum ditampilkan dalam HTML.
+ * Mengamankan teks sebelum ditampilkan sebagai HTML.
  */
 function escapeHTML(value) {
   return String(value ?? "").replace(
@@ -29,46 +31,53 @@ function escapeHTML(value) {
 }
 
 /**
- * Memformat tanggal.
+ * Menormalkan penulisan role.
  */
-function formatDate(value) {
-  if (!value) return "-";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "-";
-  }
-
-  return date.toLocaleDateString("id-ID", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric"
-  });
-}
-
-/**
- * Memeriksa hak akses pengguna.
- */
-function canManageOPD() {
-  const role = String(getUserRole() || "")
+function normalizeRole(value) {
+  return String(value ?? "")
     .trim()
     .toUpperCase()
     .replace(/[\s-]+/g, "_");
+}
+
+/**
+ * Memeriksa apakah pengguna berhak mengelola OPD.
+ */
+function canManageOPD() {
+  if (!isLoggedIn()) {
+    return false;
+  }
+
+  const user = getCurrentUser();
+
+  if (!user) {
+    return false;
+  }
+
+  const role = normalizeRole(
+    user.role ?? user.ROLE
+  );
 
   return ALLOWED_ROLES.includes(role);
 }
 
 /**
+ * Memeriksa status aktif OPD.
+ */
+function isOPDActive(value) {
+  return (
+    value === true ||
+    String(value).trim().toUpperCase() === "TRUE" ||
+    String(value).trim().toUpperCase() === "AKTIF" ||
+    String(value).trim() === "1"
+  );
+}
+
+/**
  * Membuat tampilan status OPD.
  */
-function renderStatus(isActive) {
-  const active =
-    isActive === true ||
-    String(isActive).toUpperCase() === "TRUE" ||
-    String(isActive).toUpperCase() === "AKTIF";
-
-  if (active) {
+function renderStatus(value) {
+  if (isOPDActive(value)) {
     return `
       <span class="badge badge-success">
         Aktif
@@ -90,7 +99,7 @@ function renderOPDRows(opds) {
   if (!Array.isArray(opds) || opds.length === 0) {
     return `
       <tr>
-        <td colspan="6" style="text-align:center;">
+        <td colspan="7" style="text-align:center;">
           Belum ada data OPD.
         </td>
       </tr>
@@ -99,31 +108,22 @@ function renderOPDRows(opds) {
 
   return opds.map((opd) => {
     const id = escapeHTML(opd.OPD_ID);
-    const active =
-      opd.IS_ACTIVE === true ||
-      String(opd.IS_ACTIVE).toUpperCase() === "TRUE" ||
-      String(opd.IS_ACTIVE).toUpperCase() === "AKTIF";
+    const active = isOPDActive(opd.IS_ACTIVE);
 
     return `
       <tr>
-
-        <td>${escapeHTML(opd.OPD_CODE)}</td>
-
-        <td>${escapeHTML(opd.OPD_NAME)}</td>
-
+        <td>${escapeHTML(opd.OPD_CODE || "-")}</td>
+        <td>${escapeHTML(opd.OPD_NAME || "-")}</td>
         <td>${escapeHTML(opd.OPD_ADDRESS || "-")}</td>
-
         <td>${escapeHTML(opd.OPD_PHONE || "-")}</td>
-
+        <td>${escapeHTML(opd.OPD_EMAIL || "-")}</td>
         <td>${renderStatus(opd.IS_ACTIVE)}</td>
-
         <td>
           <div style="
             display:flex;
             gap:6px;
             flex-wrap:wrap;
           ">
-
             <button
               type="button"
               class="btn btn-secondary"
@@ -141,10 +141,8 @@ function renderOPDRows(opds) {
             >
               ${active ? "Nonaktifkan" : "Aktifkan"}
             </button>
-
           </div>
         </td>
-
       </tr>
     `;
   }).join("");
@@ -160,10 +158,28 @@ export function renderOPD(container) {
     );
   }
 
-  // Memastikan pengguna sudah login.
-  requireAuth();
+  /*
+   * Pemeriksaan login.
+   * Pemeriksaan ini hanya untuk pengaturan tampilan.
+   * Backend tetap wajib memeriksa autentikasi dan role.
+   */
+  if (!isLoggedIn()) {
+    container.innerHTML = `
+      <div class="card">
+        <h2>Login Diperlukan</h2>
+        <p>
+          Silakan masuk ke aplikasi sebelum
+          membuka halaman Manajemen OPD.
+        </p>
+      </div>
+    `;
 
-  // Memastikan role memiliki hak akses.
+    return function cleanupOPD() {};
+  }
+
+  /*
+   * Pemeriksaan hak akses halaman.
+   */
   if (!canManageOPD()) {
     container.innerHTML = `
       <div class="card">
@@ -180,6 +196,7 @@ export function renderOPD(container) {
 
   let opds = [];
   let active = true;
+  let isLoading = false;
 
   container.innerHTML = `
     <section class="opd-page">
@@ -192,7 +209,6 @@ export function renderOPD(container) {
         flex-wrap:wrap;
         margin-bottom:20px;
       ">
-
         <div>
           <h2>Manajemen OPD</h2>
           <p>
@@ -208,16 +224,16 @@ export function renderOPD(container) {
         >
           + Tambah OPD
         </button>
-
       </div>
 
-      <div id="opdNotification"
-           aria-live="polite"></div>
+      <div
+        id="opdNotification"
+        aria-live="polite"
+      ></div>
 
       <div class="card">
 
         <div class="card-header">
-
           <h3 class="card-title">
             Daftar OPD
           </h3>
@@ -226,22 +242,20 @@ export function renderOPD(container) {
             type="search"
             id="opdSearch"
             class="search-input"
-            placeholder="Cari kode atau nama OPD..."
+            placeholder="Cari kode, nama, atau email OPD..."
             aria-label="Cari OPD"
           />
-
         </div>
 
         <div class="table-container">
-
           <table class="data-table">
-
             <thead>
               <tr>
                 <th>Kode OPD</th>
                 <th>Nama OPD</th>
                 <th>Alamat</th>
                 <th>Telepon</th>
+                <th>Email</th>
                 <th>Status</th>
                 <th>Aksi</th>
               </tr>
@@ -249,23 +263,22 @@ export function renderOPD(container) {
 
             <tbody id="opdTableBody">
               <tr>
-                <td colspan="6">
+                <td colspan="7">
                   Memuat data OPD...
                 </td>
               </tr>
             </tbody>
-
           </table>
-
         </div>
 
-        <p id="opdTotal"
-           style="
-             margin-top:16px;
-             color:var(--text-muted);
-             font-size:13px;
-           ">
-        </p>
+        <p
+          id="opdTotal"
+          style="
+            margin-top:16px;
+            color:var(--text-muted);
+            font-size:13px;
+          "
+        ></p>
 
       </div>
 
@@ -301,16 +314,18 @@ export function renderOPD(container) {
   /**
    * Menampilkan notifikasi.
    */
-  function showNotification(text, type = "success") {
+  function showNotification(message, type = "success") {
+    if (!active) return;
+
     notification.innerHTML = `
-      <div class="notification notification-${type}">
-        ${escapeHTML(text)}
+      <div class="notification notification-${escapeHTML(type)}">
+        ${escapeHTML(message)}
       </div>
     `;
   }
 
   /**
-   * Menampilkan tabel berdasarkan pencarian.
+   * Menampilkan tabel berdasarkan kata pencarian.
    */
   function renderTable() {
     if (!active) return;
@@ -320,15 +335,17 @@ export function renderOPD(container) {
       .toLowerCase();
 
     const filtered = opds.filter((opd) => {
-      const code = String(opd.OPD_CODE || "")
-        .toLowerCase();
+      const searchableValues = [
+        opd.OPD_CODE,
+        opd.OPD_NAME,
+        opd.OPD_EMAIL,
+        opd.OPD_ADDRESS
+      ];
 
-      const name = String(opd.OPD_NAME || "")
-        .toLowerCase();
-
-      return (
-        code.includes(keyword) ||
-        name.includes(keyword)
+      return searchableValues.some((value) =>
+        String(value ?? "")
+          .toLowerCase()
+          .includes(keyword)
       );
     });
 
@@ -342,9 +359,15 @@ export function renderOPD(container) {
    * Mengambil data OPD dari backend.
    */
   async function loadOPD() {
+    if (!active || isLoading) return;
+
+    isLoading = true;
+
     tableBody.innerHTML = `
       <tr>
-        <td colspan="6">Memuat data OPD...</td>
+        <td colspan="7" style="text-align:center;">
+          Memuat data OPD...
+        </td>
       </tr>
     `;
 
@@ -353,13 +376,21 @@ export function renderOPD(container) {
 
       if (!active) return;
 
-      const data = response.data || {};
+      /*
+       * Mempertahankan bentuk respons yang
+       * digunakan oleh modul sebelumnya.
+       */
+      const data = response?.data;
 
-      opds = Array.isArray(data)
-        ? data
-        : Array.isArray(data.opds)
-          ? data.opds
-          : [];
+      if (Array.isArray(data)) {
+        opds = data;
+      } else if (Array.isArray(data?.opds)) {
+        opds = data.opds;
+      } else if (Array.isArray(response?.opds)) {
+        opds = response.opds;
+      } else {
+        opds = [];
+      }
 
       renderTable();
 
@@ -368,35 +399,43 @@ export function renderOPD(container) {
 
       tableBody.innerHTML = `
         <tr>
-          <td colspan="6">
+          <td colspan="7" style="text-align:center;">
             Gagal mengambil data OPD.
           </td>
         </tr>
       `;
 
+      totalElement.textContent = "";
+
       showNotification(
-        error.message || "Gagal memuat data OPD.",
+        error?.message || "Gagal memuat data OPD.",
         "error"
       );
+
+    } finally {
+      isLoading = false;
     }
   }
 
   /**
-   * Menampilkan formulir tambah/edit OPD.
+   * Menampilkan formulir tambah atau edit OPD.
    */
   function openOPDForm(opd = null) {
+    if (!active) return;
+
     const isEdit = Boolean(opd);
 
     modalContainer.innerHTML = `
       <div class="modal-overlay">
 
-        <div class="modal"
-             role="dialog"
-             aria-modal="true"
-             aria-labelledby="opdModalTitle">
+        <div
+          class="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="opdModalTitle"
+        >
 
           <div class="card-header">
-
             <h3 id="opdModalTitle">
               ${isEdit ? "Edit Data OPD" : "Tambah OPD Baru"}
             </h3>
@@ -408,7 +447,6 @@ export function renderOPD(container) {
             >
               Tutup
             </button>
-
           </div>
 
           <form id="opdForm">
@@ -422,7 +460,12 @@ export function renderOPD(container) {
                 id="opdCode"
                 name="OPD_CODE"
                 class="form-control"
+                type="text"
+                minlength="2"
                 maxlength="20"
+                pattern="[A-Za-z0-9]{2,20}"
+                title="Kode OPD harus terdiri dari 2 sampai 20 karakter huruf atau angka tanpa spasi."
+                autocomplete="off"
                 required
                 value="${escapeHTML(opd?.OPD_CODE || "")}"
               />
@@ -437,6 +480,8 @@ export function renderOPD(container) {
                 id="opdName"
                 name="OPD_NAME"
                 class="form-control"
+                type="text"
+                minlength="3"
                 maxlength="150"
                 required
                 value="${escapeHTML(opd?.OPD_NAME || "")}"
@@ -481,15 +526,17 @@ export function renderOPD(container) {
                 name="OPD_EMAIL"
                 type="email"
                 class="form-control"
+                maxlength="254"
                 value="${escapeHTML(opd?.OPD_EMAIL || "")}"
               />
             </div>
 
-            <div id="opdFormError"
-                 class="notification notification-error"
-                 role="alert"
-                 hidden>
-            </div>
+            <div
+              id="opdFormError"
+              class="notification notification-error"
+              role="alert"
+              hidden
+            ></div>
 
             <div style="
               display:flex;
@@ -497,7 +544,6 @@ export function renderOPD(container) {
               gap:10px;
               margin-top:20px;
             ">
-
               <button
                 type="button"
                 id="cancelOPDForm"
@@ -513,17 +559,20 @@ export function renderOPD(container) {
               >
                 ${isEdit ? "Simpan Perubahan" : "Simpan OPD"}
               </button>
-
             </div>
 
           </form>
-
         </div>
-
       </div>
     `;
 
-    const form = modalContainer.querySelector("#opdForm");
+    const form = modalContainer.querySelector(
+      "#opdForm"
+    );
+
+    const codeInput = modalContainer.querySelector(
+      "#opdCode"
+    );
 
     const closeButton = modalContainer.querySelector(
       "#closeOPDModal"
@@ -541,22 +590,53 @@ export function renderOPD(container) {
       "#saveOPDButton"
     );
 
+    /**
+     * Menutup formulir.
+     */
     function closeModal() {
       modalContainer.innerHTML = "";
+    }
+
+    /**
+     * Menampilkan pesan kesalahan formulir.
+     */
+    function showFormError(message) {
+      errorBox.textContent = message;
+      errorBox.hidden = false;
+    }
+
+    /**
+     * Membersihkan pesan kesalahan.
+     */
+    function clearFormError() {
+      errorBox.textContent = "";
+      errorBox.hidden = true;
     }
 
     closeButton.addEventListener("click", closeModal);
     cancelButton.addEventListener("click", closeModal);
 
+    /*
+     * Kode OPD otomatis diubah menjadi huruf kapital.
+     * Pemeriksaan akhir tetap dilakukan saat submit.
+     */
+    codeInput.addEventListener("input", () => {
+      codeInput.value = codeInput.value.toUpperCase();
+    });
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+
+      if (!active || saveButton.disabled) return;
+
+      clearFormError();
 
       const formData = new FormData(form);
 
       const payload = {
         OPD_CODE: String(
           formData.get("OPD_CODE") || ""
-        ).trim(),
+        ).trim().toUpperCase(),
 
         OPD_NAME: String(
           formData.get("OPD_NAME") || ""
@@ -575,45 +655,56 @@ export function renderOPD(container) {
         ).trim()
       };
 
+      /*
+       * Validasi kode OPD.
+       */
+      if (!/^[A-Z0-9]{2,20}$/.test(payload.OPD_CODE)) {
+        showFormError(
+          "Kode OPD wajib terdiri dari 2–20 karakter huruf A–Z atau angka 0–9, tanpa spasi atau karakter khusus."
+        );
+
+        codeInput.focus();
+        return;
+      }
+
+      /*
+       * Validasi nama OPD.
+       */
       if (
-        !payload.OPD_CODE ||
-        !payload.OPD_NAME
+        payload.OPD_NAME.length < 3 ||
+        payload.OPD_NAME.length > 150
       ) {
-        errorBox.textContent =
-          "Kode dan nama OPD wajib diisi.";
+        showFormError(
+          "Nama OPD wajib terdiri dari 3–150 karakter."
+        );
 
-        errorBox.hidden = false;
+        modalContainer.querySelector("#opdName").focus();
         return;
       }
 
-      if (payload.OPD_CODE.length > 20) {
-        errorBox.textContent =
-          "Kode OPD maksimal 20 karakter.";
-
-        errorBox.hidden = false;
-        return;
-      }
-
-      if (payload.OPD_NAME.length > 150) {
-        errorBox.textContent =
-          "Nama OPD maksimal 150 karakter.";
-
-        errorBox.hidden = false;
-        return;
-      }
-
+      /*
+       * Validasi alamat OPD.
+       */
       if (payload.OPD_ADDRESS.length > 500) {
-        errorBox.textContent =
-          "Alamat OPD maksimal 500 karakter.";
+        showFormError(
+          "Alamat OPD maksimal 500 karakter."
+        );
 
-        errorBox.hidden = false;
+        modalContainer.querySelector("#opdAddress").focus();
+        return;
+      }
+
+      /*
+       * Validasi email dilakukan oleh browser
+       * melalui atribut type=email.
+       */
+      if (!form.checkValidity()) {
+        form.reportValidity();
         return;
       }
 
       saveButton.disabled = true;
       saveButton.textContent = "Menyimpan...";
-
-      errorBox.hidden = true;
 
       try {
         if (isEdit) {
@@ -638,10 +729,11 @@ export function renderOPD(container) {
         await loadOPD();
 
       } catch (error) {
-        errorBox.textContent =
-          error.message || "Data OPD gagal disimpan.";
+        if (!active) return;
 
-        errorBox.hidden = false;
+        showFormError(
+          error?.message || "Data OPD gagal disimpan."
+        );
 
       } finally {
         if (active && saveButton.isConnected) {
@@ -652,17 +744,26 @@ export function renderOPD(container) {
         }
       }
     });
+
+    /*
+     * Fokus awal diarahkan ke kode OPD.
+     */
+    codeInput.focus();
   }
 
   /**
    * Menangani tombol edit dan perubahan status.
    */
   async function handleTableClick(event) {
-    const button = event.target.closest("button[data-action]");
+    const button = event.target.closest(
+      "button[data-action]"
+    );
 
     if (!button || !tableBody.contains(button)) {
       return;
     }
+
+    if (button.disabled) return;
 
     const action = button.dataset.action;
     const id = button.dataset.id;
@@ -671,69 +772,86 @@ export function renderOPD(container) {
       (item) => String(item.OPD_ID) === String(id)
     );
 
-    if (!opd) return;
+    if (!opd) {
+      showNotification(
+        "Data OPD tidak ditemukan. Silakan muat ulang daftar.",
+        "error"
+      );
+      return;
+    }
 
     if (action === "edit") {
       openOPDForm(opd);
       return;
     }
 
-    if (action === "toggle") {
-      const isActive =
-        opd.IS_ACTIVE === true ||
-        String(opd.IS_ACTIVE).toUpperCase() === "TRUE" ||
-        String(opd.IS_ACTIVE).toUpperCase() === "AKTIF";
+    if (action !== "toggle") return;
 
-      const nextStatus = !isActive;
+    const currentStatus = isOPDActive(opd.IS_ACTIVE);
+    const nextStatus = !currentStatus;
 
-      const confirmation = window.confirm(
+    const confirmation = window.confirm(
+      nextStatus
+        ? `Aktifkan kembali OPD "${opd.OPD_NAME}"?`
+        : `Nonaktifkan OPD "${opd.OPD_NAME}"?`
+    );
+
+    if (!confirmation) return;
+
+    button.disabled = true;
+    button.textContent = "Memproses...";
+
+    try {
+      await apiPost("updateOPDStatus", {
+        OPD_ID: opd.OPD_ID,
+        IS_ACTIVE: nextStatus
+      });
+
+      if (!active) return;
+
+      showNotification(
         nextStatus
-          ? `Aktifkan kembali OPD ${opd.OPD_NAME}?`
-          : `Nonaktifkan OPD ${opd.OPD_NAME}?`
+          ? "OPD berhasil diaktifkan."
+          : "OPD berhasil dinonaktifkan."
       );
 
-      if (!confirmation) return;
+      await loadOPD();
 
-      button.disabled = true;
+    } catch (error) {
+      if (!active) return;
 
-      try {
-        await apiPost("updateOPDStatus", {
-          OPD_ID: opd.OPD_ID,
-          IS_ACTIVE: nextStatus
-        });
+      showNotification(
+        error?.message || "Status OPD gagal diperbarui.",
+        "error"
+      );
 
-        if (!active) return;
-
-        showNotification(
-          nextStatus
-            ? "OPD berhasil diaktifkan."
-            : "OPD berhasil dinonaktifkan."
-        );
-
-        await loadOPD();
-
-      } catch (error) {
-        showNotification(
-          error.message || "Status OPD gagal diperbarui.",
-          "error"
-        );
-
-        button.disabled = false;
-      }
+      button.disabled = false;
+      button.textContent = currentStatus
+        ? "Nonaktifkan"
+        : "Aktifkan";
     }
   }
 
   /**
-   * Menangani pencarian.
+   * Menangani pencarian OPD.
    */
   function handleSearch() {
     renderTable();
   }
 
   /**
-   * Membersihkan seluruh event halaman.
+   * Menangani tombol tambah OPD.
+   */
+  function handleAddClick() {
+    openOPDForm();
+  }
+
+  /**
+   * Membersihkan event halaman.
    */
   function cleanupOPD() {
+    if (!active) return;
+
     active = false;
 
     searchInput.removeEventListener(
@@ -750,12 +868,13 @@ export function renderOPD(container) {
       "click",
       handleAddClick
     );
+
+    modalContainer.innerHTML = "";
   }
 
-  function handleAddClick() {
-    openOPDForm();
-  }
-
+  /*
+   * Memasang event halaman.
+   */
   searchInput.addEventListener(
     "input",
     handleSearch
@@ -771,8 +890,14 @@ export function renderOPD(container) {
     handleAddClick
   );
 
-  // Memuat data OPD pertama kali.
+  /*
+   * Memuat data OPD ketika halaman dibuka.
+   */
   loadOPD();
 
+  /*
+   * Fungsi cleanup dipanggil router
+   * ketika pengguna berpindah halaman.
+   */
   return cleanupOPD;
 }
