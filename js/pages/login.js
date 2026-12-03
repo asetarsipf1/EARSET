@@ -1,6 +1,6 @@
 
 /* =====================================
-   EARSET1 - LOGIN PAGE
+   EARSET - LOGIN PAGE
    Halaman masuk pengguna aplikasi
 ===================================== */
 
@@ -8,7 +8,7 @@ import { login } from "../auth.js";
 import { navigateTo } from "../router.js";
 
 /**
- * Menampilkan halaman login EARSET1.
+ * Menampilkan halaman login EARSET.
  *
  * container: elemen HTML tempat halaman ditampilkan.
  */
@@ -31,11 +31,11 @@ export function renderLogin(container) {
       <div class="login-card">
 
         <div class="login-header">
-          <h1>EARSET1</h1>
+          <h1>EARSET</h1>
 
           <p>
-            Sistem Informasi Manajemen
-            Berkas dan Dokumen Aset
+            E-Arsip Aset - Sistem Informasi
+            Manajemen Berkas dan Dokumen Aset
           </p>
         </div>
 
@@ -55,18 +55,18 @@ export function renderLogin(container) {
 
             <div class="form-group">
 
-              <label for="loginEmail">
-                Email
+              <label for="loginUsername">
+                Username
               </label>
 
               <input
-                type="email"
-                id="loginEmail"
-                name="email"
+                type="text"
+                id="loginUsername"
+                name="username"
                 class="form-input"
-                placeholder="Masukkan email"
+                placeholder="Masukkan username"
                 autocomplete="username"
-                maxlength="254"
+                maxlength="50"
                 required
               />
 
@@ -75,7 +75,7 @@ export function renderLogin(container) {
             <div class="form-group">
 
               <label for="loginPassword">
-                Kata Sandi
+                Password
               </label>
 
               <input
@@ -83,7 +83,7 @@ export function renderLogin(container) {
                 id="loginPassword"
                 name="password"
                 class="form-input"
-                placeholder="Masukkan kata sandi"
+                placeholder="Masukkan password"
                 autocomplete="current-password"
                 required
               />
@@ -111,8 +111,8 @@ export function renderLogin(container) {
 
         <div class="login-footer">
           <p>
-            EARSET1 &copy; Sistem Manajemen
-            Berkas dan Dokumen Aset
+            EARSET &copy; Sistem Informasi
+            Manajemen Berkas dan Dokumen Aset
           </p>
         </div>
 
@@ -128,8 +128,8 @@ export function renderLogin(container) {
     "#loginForm"
   );
 
-  const emailInput = container.querySelector(
-    "#loginEmail"
+  const usernameInput = container.querySelector(
+    "#loginUsername"
   );
 
   const passwordInput = container.querySelector(
@@ -151,7 +151,6 @@ export function renderLogin(container) {
     if (!active) return;
 
     message.textContent = text;
-
     message.dataset.type = type;
   }
 
@@ -162,7 +161,6 @@ export function renderLogin(container) {
     if (!active) return;
 
     isSubmitting = value;
-
     button.disabled = value;
 
     button.textContent = value
@@ -180,19 +178,19 @@ export function renderLogin(container) {
       return;
     }
 
-    const email = emailInput.value.trim();
+    const username = usernameInput.value.trim();
     const password = passwordInput.value;
 
     /*
      * Memeriksa kelengkapan isian.
      */
-    if (!email || !password) {
+    if (!username || !password) {
       showMessage(
-        "Email dan kata sandi wajib diisi."
+        "Username dan Password wajib diisi."
       );
 
-      if (!email) {
-        emailInput.focus();
+      if (!username) {
+        usernameInput.focus();
       } else {
         passwordInput.focus();
       }
@@ -201,29 +199,16 @@ export function renderLogin(container) {
     }
 
     /*
-     * Memeriksa format email.
-     */
-    if (!emailInput.checkValidity()) {
-      showMessage(
-        "Format alamat email tidak valid."
-      );
-
-      emailInput.focus();
-      return;
-    }
-
-    /*
      * Menampilkan status proses.
      */
     setSubmitting(true);
-
     message.textContent = "";
 
     try {
       /*
-       * Memanggil proses autentikasi dari auth.js.
+       * Memanggil proses autentikasi.
        */
-      await login(email, password);
+      await login(username, password);
 
       if (!active) return;
 
@@ -242,14 +227,13 @@ export function renderLogin(container) {
 
       showMessage(
         error?.message ||
-        "Login gagal. Silakan periksa email dan kata sandi Anda."
+        "Login gagal. Silakan periksa Username dan Password Anda."
       );
 
       /*
-       * Mengosongkan kata sandi setelah gagal.
+       * Mengosongkan Password setelah gagal.
        */
       passwordInput.value = "";
-
       passwordInput.focus();
 
     } finally {
@@ -268,9 +252,9 @@ export function renderLogin(container) {
   );
 
   /*
-   * Fokus awal pada kolom email.
+   * Fokus awal pada kolom Username.
    */
-  emailInput.focus();
+  usernameInput.focus();
 
   /**
    * Membersihkan event ketika pengguna
