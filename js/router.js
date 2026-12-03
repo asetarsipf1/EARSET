@@ -13,6 +13,11 @@ export const routes = {
     path: "#/login"
   },
 
+changePassword: {
+    title: "Ganti Password",
+    path: "#/change-password"
+  },
+
   dashboard: {
     title: "Dashboard",
     path: "#/dashboard"
