@@ -1,13 +1,13 @@
 
 /* =====================================
-   EARSET1 - AUTHENTICATION SERVICE
+   EARSET - AUTHENTICATION SERVICE
    Pengelolaan login dan hak akses
 ===================================== */
 
 import { apiPost } from "./api.js";
 
 /**
- * Daftar role EARSET1.
+ * Daftar role EARSET.
  */
 export const USER_ROLES = {
   SUPER_ADMIN: "SUPER_ADMIN",
@@ -33,6 +33,24 @@ function normalizeRole(role) {
 }
 
 /**
+ * Mengubah nilai menjadi boolean.
+ */
+function normalizeBoolean(value) {
+  if (value === true || value === 1) {
+    return true;
+  }
+
+  return [
+    "TRUE",
+    "1",
+    "YES",
+    "YA"
+  ].includes(
+    String(value ?? "").trim().toUpperCase()
+  );
+}
+
+/**
  * Memeriksa apakah role terdaftar.
  */
 function isValidRole(role) {
@@ -45,7 +63,9 @@ function isValidRole(role) {
  * Menyimpan informasi pengguna yang login.
  *
  * Hanya data profil yang diperlukan aplikasi
- * yang disimpan. Kata sandi tidak disimpan.
+ * yang disimpan.
+ *
+ * Password dan PasswordHash tidak disimpan.
  */
 export function setCurrentUser(user) {
   if (!user || typeof user !== "object") {
@@ -69,11 +89,20 @@ export function setCurrentUser(user) {
     Username: user.Username ?? user.username ?? "",
     FullName: user.FullName ?? user.fullName ?? "",
     Email: user.Email ?? user.email ?? "",
+    EmailVerified: normalizeBoolean(
+      user.EmailVerified ?? user.emailVerified
+    ),
     Role: role,
     role: role,
     OPD_ID: user.OPD_ID ?? user.opdId ?? null,
+
     AccountStatus:
-      user.AccountStatus ?? user.accountStatus ?? ""
+      user.AccountStatus ?? user.accountStatus ?? "",
+
+    MustChangePassword: normalizeBoolean(
+      user.MustChangePassword ??
+      user.mustChangePassword
+    )
   };
 }
 
@@ -100,9 +129,6 @@ export function isLoggedIn() {
 
 /**
  * Memeriksa keberadaan sesi login.
- *
- * Mengembalikan true jika pengguna tersedia
- * dan false jika belum login.
  */
 export function requireAuth() {
   return isLoggedIn();
@@ -128,37 +154,25 @@ export function hasRole(allowedRoles = []) {
 }
 
 /**
- * Proses login pengguna.
+ * Proses login menggunakan Username dan Password.
  *
- * Backend Apps Script nantinya harus:
- * 1. Memeriksa email dan kata sandi.
- * 2. Memverifikasi status akun.
- * 3. Memeriksa role pengguna.
- * 4. Membuat sesi login.
- * 5. Mengembalikan profil pengguna.
- *
- * Format respons yang diharapkan:
- * {
- *   success: true,
- *   data: {
- *     user: {
- *       UserID: "...",
- *       Username: "...",
- *       FullName: "...",
- *       Email: "...",
- *       Role: "...",
- *       OPD_ID: "...",
- *       AccountStatus: "ACTIVE"
- *     }
- *   }
- * }
+ * Backend Apps Script bertugas:
+ * 1. Memeriksa Username.
+ * 2. Memverifikasi Password.
+ * 3. Memeriksa status akun.
+ * 4. Memeriksa role pengguna.
+ * 5. Membuat sesi login.
+ * 6. Memeriksa kewajiban mengganti Password.
+ * 7. Mengembalikan profil pengguna.
  */
-export async function login(email, password) {
-  const cleanEmail = String(email ?? "").trim();
+export async function login(username, password) {
+  const cleanUsername = String(
+    username ?? ""
+  ).trim();
 
-  if (!cleanEmail || !password) {
+  if (!cleanUsername || !password) {
     throw new Error(
-      "Email dan kata sandi wajib diisi."
+      "Username dan Password wajib diisi."
     );
   }
 
@@ -168,8 +182,12 @@ export async function login(email, password) {
    */
   logout();
 
+  /*
+   * Mengirim Username dan Password
+   * kepada backend Apps Script.
+   */
   const response = await apiPost("login", {
-    email: cleanEmail,
+    username: cleanUsername,
     password: password
   });
 
@@ -196,16 +214,17 @@ export async function login(email, password) {
   ).trim().toUpperCase();
 
   if (
-    accountStatus &&
-    ["INACTIVE", "NONAKTIF", "FALSE", "0"].includes(
-      accountStatus
-    )
+    accountStatus !== "ACTIVE" &&
+    accountStatus !== "AKTIF"
   ) {
     throw new Error(
       "Akun Anda tidak aktif. Silakan hubungi administrator."
     );
   }
 
+  /*
+   * Menyimpan profil pengguna.
+   */
   setCurrentUser(user);
 
   return currentUser;
@@ -216,7 +235,7 @@ export async function login(email, password) {
  *
  * Saat ini menghapus sesi pada frontend.
  * Pengakhiran sesi pada backend akan
- * disambungkan setelah Apps Script tersedia.
+ * disambungkan setelah backend tersedia.
  */
 export function logout() {
   currentUser = null;
