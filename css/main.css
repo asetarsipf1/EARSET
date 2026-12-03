@@ -16,3 +16,9 @@
 
 /* Tampilan responsif */
 @import url("./responsive.css");
+
+/* Latar gelap dan efek spotlight global */
+@import url("./atmosphere.css");
+
+/* Tampilan khusus halaman login */
+@import url("./login.css");
