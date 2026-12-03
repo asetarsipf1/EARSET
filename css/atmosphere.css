@@ -1,0 +1,90 @@
+/* =====================================
+   EARSET1 - ATMOSPHERE
+   Latar gelap dan dua spotlight global
+===================================== */
+
+body {
+  position: relative;
+  min-height: 100vh;
+  overflow-x: hidden;
+  background: #07111f;
+  color: #e8eef8;
+}
+
+/* Lapisan cahaya pertama dan kedua berada di belakang aplikasi. */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  width: 72vmax;
+  height: 72vmax;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0.58;
+  will-change: transform;
+}
+
+body::before {
+  top: -38vmax;
+  left: -22vmax;
+  background: radial-gradient(
+    circle,
+    rgba(43, 117, 190, 0.42) 0%,
+    rgba(37, 91, 155, 0.22) 34%,
+    rgba(37, 91, 155, 0) 70%
+  );
+  animation: spotlight-drift-one 38s ease-in-out infinite alternate;
+}
+
+body::after {
+  right: -24vmax;
+  bottom: -42vmax;
+  background: radial-gradient(
+    circle,
+    rgba(105, 83, 190, 0.34) 0%,
+    rgba(67, 83, 160, 0.19) 36%,
+    rgba(67, 83, 160, 0) 72%
+  );
+  animation: spotlight-drift-two 46s ease-in-out infinite alternate;
+}
+
+/* Konten aplikasi selalu berada di atas lapisan spotlight. */
+#app {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+  width: 100%;
+}
+
+@keyframes spotlight-drift-one {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(24vw, 18vh, 0) scale(1.12);
+  }
+  100% {
+    transform: translate3d(10vw, 34vh, 0) scale(0.96);
+  }
+}
+
+@keyframes spotlight-drift-two {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(-22vw, -16vh, 0) scale(0.94);
+  }
+  100% {
+    transform: translate3d(-8vw, -30vh, 0) scale(1.13);
+  }
+}
+
+/* Mengutamakan kenyamanan pengguna yang membatasi animasi. */
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  body::after {
+    animation: none;
+  }
+}
